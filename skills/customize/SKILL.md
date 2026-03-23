@@ -9,9 +9,9 @@ This skill helps users add capabilities or modify behavior. Use AskUserQuestion 
 
 ## Mode Detection
 
-Check if `.claude-plugin/plugin.json` exists in cwd:
+Check if `.claude-plugin/plugin.json` or `.cursor-plugin/plugin.json` exists in cwd:
 ```bash
-cat .claude-plugin/plugin.json 2>/dev/null | grep '"name": "claudeclaw"' && echo "DEVELOPER_MODE" || echo "PLUGIN_MODE"
+(cat .claude-plugin/plugin.json 2>/dev/null || cat .cursor-plugin/plugin.json 2>/dev/null) | grep '"name": "claudeclaw"' && echo "DEVELOPER_MODE" || echo "PLUGIN_MODE"
 ```
 
 If plugin mode, offer the user a choice via AskUserQuestion:

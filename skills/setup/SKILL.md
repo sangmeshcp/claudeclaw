@@ -16,36 +16,41 @@ Run setup steps automatically. Only pause when user action is required (channel 
 Before any steps, detect the execution mode:
 
 ```bash
-cat .claude-plugin/plugin.json 2>/dev/null | grep '"name": "claudeclaw"' && echo "DEVELOPER_MODE" || echo "PLUGIN_MODE"
+(cat .claude-plugin/plugin.json 2>/dev/null || cat .cursor-plugin/plugin.json 2>/dev/null) | grep '"name": "claudeclaw"' && echo "DEVELOPER_MODE" || echo "PLUGIN_MODE"
 ```
 
-If `.claude-plugin/plugin.json` exists in the current directory AND contains `"name": "claudeclaw"`, we're inside the ClaudeClaw repo → **Developer mode**. Otherwise, the skill was loaded via `--plugin-dir` → **Plugin mode**.
+If `.claude-plugin/plugin.json` or `.cursor-plugin/plugin.json` exists in the current directory AND contains `"name": "claudeclaw"`, we're inside the ClaudeClaw repo → **Developer mode**. Otherwise, the skill was loaded via `--plugin-dir` → **Plugin mode**.
 
 ### Directory = Instance model
 
 The current working directory IS the ClaudeClaw instance. All state (`.env`, `store/`, `groups/`, `logs/`) lives in cwd. Multiple instances = multiple directories. No hidden state, no `~/.claude/plugin-data/`.
 
-**Plugin mode** (no `.claude-plugin/` in cwd):
+**Plugin mode** (no `.claude-plugin/` or `.cursor-plugin/` in cwd):
 - Skip step 0 (Git & Fork) entirely
 - The current directory is the data directory — all state goes here
-- Plugin code directory: `${CLAUDE_PLUGIN_ROOT}`
+- Plugin code directory: `${PLUGIN_ROOT}` (resolve as `${CURSOR_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}`)
 - Ensure data directories exist: `mkdir -p store groups logs`
 - Check for `.claudeclaw.json` — if it exists, this directory has been set up before; if not, this is a fresh setup
 
-**CRITICAL — Plugin mode command prefix:** All `npx tsx setup/index.ts` commands in subsequent steps MUST be run from the plugin code directory with `CLAUDE_PLUGIN_ROOT` set, but the working directory for the service must be the USER's current directory (the data dir). Use this pattern:
+**CRITICAL — Plugin mode command prefix:** All `npx tsx setup/index.ts` commands in subsequent steps MUST be run from the plugin code directory, but the working directory for the service must be the USER's current directory (the data dir). Resolve the plugin root first:
 
 ```bash
-cd ${CLAUDE_PLUGIN_ROOT} && CLAUDECLAW_ENV_FILE=$(pwd)/.env npx tsx setup/index.ts --step <name>
+PLUGIN_ROOT="${CURSOR_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"
+```
+
+Then use this pattern:
+```bash
+cd ${PLUGIN_ROOT} && CLAUDECLAW_ENV_FILE=$(pwd)/.env npx tsx setup/index.ts --step <name>
 ```
 
 Where `$(pwd)` resolves to the user's data directory BEFORE the `cd`. Store the data dir first:
 ```bash
-MCLAW_PROJECT=$(pwd) && cd ${CLAUDE_PLUGIN_ROOT} && CLAUDECLAW_PROJECT_DIR=$MCLAW_PROJECT CLAUDECLAW_ENV_FILE=$MCLAW_PROJECT/.env npx tsx setup/index.ts --step <name>
+MCLAW_PROJECT=$(pwd) && PLUGIN_ROOT="${CURSOR_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}" && cd ${PLUGIN_ROOT} && CLAUDECLAW_PROJECT_DIR=$MCLAW_PROJECT CLAUDECLAW_ENV_FILE=$MCLAW_PROJECT/.env npx tsx setup/index.ts --step <name>
 ```
 
 `CLAUDECLAW_PROJECT_DIR` tells setup scripts the actual project directory (where `.env`, `store/`, `groups/`, `logs/` live). Without it, they fall back to `process.cwd()` which is the plugin code root after the `cd`.
 
-**Developer mode** (`.claude-plugin/` in cwd):
+**Developer mode** (`.claude-plugin/` or `.cursor-plugin/` in cwd):
 - Proceed with all steps unchanged
 - Code and state live in the same directory
 
@@ -225,7 +230,7 @@ AskUserQuestion: Agent access to external directories?
 
 ## 7. Start Service
 
-The setup script generates a service whose WorkingDirectory is the current data directory. In plugin mode, the ExecStart points to `${CLAUDE_PLUGIN_ROOT}/dist/service.js`. Logs go to `<dataDir>/logs/`.
+The setup script generates a service whose WorkingDirectory is the current data directory. In plugin mode, the ExecStart points to `${PLUGIN_ROOT}/dist/service.js` (where `PLUGIN_ROOT="${CURSOR_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"`). Logs go to `<dataDir>/logs/`.
 
 > **Service name:** Derived from the directory name: `com.claudeclaw.<dirname>` (macOS) / `claudeclaw-<dirname>` (Linux). For example, if cwd is `/home/user/my-assistant`, the service is `com.claudeclaw.my-assistant`. Determine the correct service name before running service commands below.
 
@@ -317,7 +322,7 @@ If `WorkingDirectory` doesn't match the current project directory, the service i
 In plugin mode only — verify no state leaked into the plugin code directory:
 
 ```bash
-PLUGIN_DIR=${CLAUDE_PLUGIN_ROOT}
+PLUGIN_DIR="${CURSOR_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"
 if [ -n "$PLUGIN_DIR" ]; then
   LEAKED=""
   [ -f "$PLUGIN_DIR/store/messages.db" ] && LEAKED="$LEAKED store/messages.db"
